@@ -170,7 +170,6 @@ sudo sngrep
 
 Selecting a call and pressing Enter opens the ladder diagram with full SIP header detail on the right:
 
-![sngrep clean call flow with SDP detail](screenshots/sngrep-clean-call.png)
 
 The ladder shows the complete flow: INVITE, 100 Trying, 180 Ringing, 200 OK with SDP answer (codec negotiated: PCMU/G711U), ACK, re-INVITE for media renegotiation, and BYE. The SDP section on the right shows exactly what Asterisk offered back to the caller.
 
@@ -202,11 +201,9 @@ Changed extension 1001's password in `pjsip.conf`:
 
 ![auth1001 with wrongpassword set](screenshots/wrong-password-config.png)
 
-![auth1001 with wrongpassword set](screenshots/wrong-password-config.png)
 
 After `pjsip reload`, Linphone attempted registration with its cached credentials:
 
-![Linphone showing authentication required](screenshots/auth-failure-linphone.png)
 
 ![Linphone showing authentication required](screenshots/auth-failure-linphone.png)
 
