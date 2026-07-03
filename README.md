@@ -202,11 +202,17 @@ Changed extension 1001's password in `pjsip.conf`:
 
 ![auth1001 with wrongpassword set](screenshots/wrong-password-config.png)
 
+![auth1001 with wrongpassword set](screenshots/wrong-password-config.png)
+
 After `pjsip reload`, Linphone attempted registration with its cached credentials:
 
 ![Linphone showing authentication required](screenshots/auth-failure-linphone.png)
 
+![Linphone showing authentication required](screenshots/auth-failure-linphone.png)
+
 sngrep captured the repeated 401 challenge cycle:
+
+![sngrep showing repeated 401 Unauthorized](screenshots/sngrep-auth-failure.png)
 
 ![sngrep showing repeated 401 Unauthorized](screenshots/sngrep-auth-failure.png)
 
