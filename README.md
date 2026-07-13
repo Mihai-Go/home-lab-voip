@@ -461,7 +461,7 @@ Both cases were confirmed at two independent levels, client-side log output and 
 
 #### Objective
 
-Lab 07 secured *signaling* (SIP registration/INVITE traffic) with TLS. This lab secures the *media* , the actual RTP audio stream , using SRTP with SDES key exchange (`media_encryption=sdes`), and proves encryption is genuinely active rather than just configured.
+Lab 07 secured *signaling* (SIP registration/INVITE traffic) with TLS. This lab secures the *media*, the actual RTP audio stream, using SRTP with SDES key exchange (`media_encryption=sdes`), and proves encryption is genuinely active rather than just configured.
 
 Deliberately kept on `transport-udp` for signaling in this lab (not `transport-tls`), which creates the specific, documented vulnerability this README is built around: SDES negotiates the SRTP session key *inside* the SDP body, so if signaling itself isn't encrypted, that key travels across the wire in cleartext.
 
@@ -511,10 +511,10 @@ ls /opt/homebrew/lib/baresip/modules/ 2>/dev/null | grep -i srtp
 
 #### Gotcha: tab-delimited config, not space-delimited
 
-baresip's default config comments out modules using tab characters (`#module\t\t\tsrtp.so`), not the single-space format `sed` was initially targeting. Several `sed` attempts against `#module srtp.so` (literal space) silently no-op'd , `sed` found no match, exited 0, and gave no indication anything was wrong; the file just never changed.
+baresip's default config comments out modules using tab characters (`#module\t\t\tsrtp.so`), not the single-space format `sed` was initially targeting. Several `sed` attempts against `#module srtp.so` (literal space) silently no-op'd, `sed` found no match, exited 0, and gave no indication anything was wrong; the file just never changed.
 
 **Diagnosis:** `grep -n` confirmed the line number but not the actual byte content. Two tools resolved the ambiguity:
-- `cat -et` (BSD/macOS syntax, not GNU's `-A`) renders non-printing characters , tabs showed as `^I`
+- `cat -et` (BSD/macOS syntax, not GNU's `-A`) renders non-printing characters, tabs showed as `^I`
 - `od -c` dumped the raw bytes unambiguously, confirming `\t\t\t` between `#module` and `srtp.so`
 
 **Fix:** once the actual byte content was known, targeting the specific line number and stripping only the leading `#` sidestepped the whitespace-matching problem entirely:
@@ -528,7 +528,7 @@ grep srtp ~/.baresip/config
 
 #### Gotcha: stray blank line breaks the accounts file
 
-After editing `~/.baresip/accounts` to add the 1002 account, baresip failed to launch with `error parsing SIP address: ' '`. `cat -et ~/.baresip/accounts | tail -20` revealed a lone tab character (`^I$`) sitting on its own trailing line , baresip was trying to parse that as a second, empty account entry.
+After editing `~/.baresip/accounts` to add the 1002 account, baresip failed to launch with `error parsing SIP address: ' '`. `cat -et ~/.baresip/accounts | tail -20` revealed a lone tab character (`^I$`) sitting on its own trailing line, baresip was trying to parse that as a second, empty account entry.
 
 ```bash
 sed -i '' '$ { /^\t*$/d; }' ~/.baresip/accounts
@@ -546,7 +546,7 @@ sudo cp /etc/asterisk/pjsip.conf /etc/asterisk/pjsip.conf.bak-presrtp
 sudo grep -n "^\[1001\]\|^\[1002\]" /etc/asterisk/pjsip.conf
 ```
 
-**Sub-gotcha , sed line-number drift:** the first `sed -i` insert against 1001's AOR block shifted every subsequent line number in the file by +1. The second `sed`, still targeting 1002's *original* line range, silently missed its target as a result. Re-running `grep -n` against the *post-edit* file to find 1002's new, shifted line number before re-running the insert fixed it:
+**Sub-gotcha, sed line-number drift:** the first `sed -i` insert against 1001's AOR block shifted every subsequent line number in the file by +1. The second `sed`, still targeting 1002's *original* line range, silently missed its target as a result. Re-running `grep -n` against the *post-edit* file to find 1002's new, shifted line number before re-running the insert fixed it:
 
 ```bash
 sudo sed -i '1790a\
@@ -576,7 +576,7 @@ tcpdump -r /tmp/srtp_test.pcap -n 'udp port 5060' | grep "200 OK"
 tcpdump -r /tmp/srtp_test.pcap -n 'udp port 5060' | tail -20
 ```
 
-Full arc confirmed: `INVITE → 401 → INVITE (authenticated) → 100 Trying → 180 Ringing → 200 OK (answered) → ACK → ~90s hold → BYE → 200 OK`. Both directions of signaling routed through Asterisk , the call wasn't bypassing the PBX , and lasted long enough to carry real media.
+Full arc confirmed: `INVITE → 401 → INVITE (authenticated) → 100 Trying → 180 Ringing → 200 OK (answered) → ACK → ~90s hold → BYE → 200 OK`. Both directions of signaling routed through Asterisk, the call wasn't bypassing the PBX, and lasted long enough to carry real media.
 
 #### Confirming SRTP negotiation (the documented vulnerability)
 
@@ -584,7 +584,7 @@ Full arc confirmed: `INVITE → 401 → INVITE (authenticated) → 100 Trying �
 tcpdump -r /tmp/srtp_test.pcap -n -A 'udp port 5060' | grep -A3 "a=crypto"
 ```
 
-**Finding , cleartext key in SDP:** both Linphone and baresip offered multiple crypto suites (`AEAD_AES_128_GCM`, `AES_CM_128_HMAC_SHA1_80`, `AEAD_AES_256_GCM`, `AES_256_CM_HMAC_SHA1_80`). The negotiated/answered suite settled on `AES_CM_128_HMAC_SHA1_80`, with the plaintext session key sitting directly in the `a=crypto ... inline:` field of the SDP. This is the core finding of this lab: **SDES protects the media stream, but the key exchange itself is only as secure as the signaling channel carrying it.** Because this lab intentionally ran signaling over `transport-udp`, that key was fully visible on the wire , this is exactly the gap Lab 10 (combined TLS + SRTP) closes.
+**Finding, cleartext key in SDP:** both Linphone and baresip offered multiple crypto suites (`AEAD_AES_128_GCM`, `AES_CM_128_HMAC_SHA1_80`, `AEAD_AES_256_GCM`, `AES_256_CM_HMAC_SHA1_80`). The negotiated/answered suite settled on `AES_CM_128_HMAC_SHA1_80`, with the plaintext session key sitting directly in the `a=crypto ... inline:` field of the SDP. This is the core finding of this lab: **SDES protects the media stream, but the key exchange itself is only as secure as the signaling channel carrying it.** Because this lab intentionally ran signaling over `transport-udp`, that key was fully visible on the wire, this is exactly the gap Lab 10 (combined TLS + SRTP) closes.
 
 ![tcpdump showing SDES a=crypto lines with inline key material](screenshots/lab08-04-sdes-crypto-inline-key.png)
 
@@ -594,17 +594,17 @@ tcpdump -r /tmp/srtp_test.pcap -n -A 'udp port 5060' | grep -A3 "a=crypto"
 tcpdump -r /tmp/srtp_test.pcap -n 'udp portrange 10000-20000' | head -20
 ```
 
-182-byte UDP packets at ~20ms intervals , the classic G.711 packetization cadence , flowed in both directions between the Mac and the VM. `tcpdump` alone can't distinguish SRTP ciphertext from plain RTP (it just sees UDP), so this was confirmed two further ways:
+182-byte UDP packets at ~20ms intervals, the classic G.711 packetization cadence, flowed in both directions between the Mac and the VM. `tcpdump` alone can't distinguish SRTP ciphertext from plain RTP (it just sees UDP), so this was confirmed two further ways:
 
-**Wireshark RTP Player:** the decoded waveform is dense, uniform, high-amplitude noise across the full duration , no pauses, no rise-and-fall pattern consistent with speech. Wireshark's own "Wrong Timestamps" flag on the player is a second independent signal that the payload isn't decoding as coherent G.711 , exactly what's expected when SRTP ciphertext is fed to a plain-RTP decoder.
+**Wireshark RTP Player:** the decoded waveform is dense, uniform, high-amplitude noise across the full duration, no pauses, no rise-and-fall pattern consistent with speech. Wireshark's own "Wrong Timestamps" flag on the player is a second independent signal that the payload isn't decoding as coherent G.711, exactly what's expected when SRTP ciphertext is fed to a plain-RTP decoder.
 
 ![Wireshark RTP Player showing unplayable SRTP noise](screenshots/lab08-05-wireshark-rtp-player-noise.png)
 
-**RTCP identification (closing an open question from initial capture):** the first pass over this capture flagged a short burst of small 20/24/32-byte packets right at call setup, tentatively noted as "possibly ICE/STUN checks or early comfort-noise/RTCP, worth confirming." Every SDP exchanged in this lab and the follow-on IVR lab consistently carries `a=rtcp-mux` alongside an explicit `a=rtcp:<port>` line, and ICE was never negotiated (`ice_support: false` on both endpoints per `pjsip show endpoint`). That rules out ICE/STUN and confirms RTCP is multiplexed onto the same port as RTP rather than sent as a separate stream , so those small early packets are RTCP sender/receiver reports sharing the RTP port, not a separate connectivity-check protocol. Worth noting for a future lab: because `rtcp-mux` is in play, RTCP control traffic (SSRC, jitter, loss stats) rides the same encrypted SRTP-capable path as the audio itself, so quality/monitoring tooling that expects RTCP on a separate port won't find it here.
+**RTCP identification (closing an open question from initial capture):** the first pass over this capture flagged a short burst of small 20/24/32-byte packets right at call setup, tentatively noted as "possibly ICE/STUN checks or early comfort-noise/RTCP, worth confirming." Every SDP exchanged in this lab and the follow-on IVR lab consistently carries `a=rtcp-mux` alongside an explicit `a=rtcp:<port>` line, and ICE was never negotiated (`ice_support: false` on both endpoints per `pjsip show endpoint`). That rules out ICE/STUN and confirms RTCP is multiplexed onto the same port as RTP rather than sent as a separate stream, so those small early packets are RTCP sender/receiver reports sharing the RTP port, not a separate connectivity-check protocol. Worth noting for a future lab: because `rtcp-mux` is in play, RTCP control traffic (SSRC, jitter, loss stats) rides the same encrypted SRTP-capable path as the audio itself, so quality/monitoring tooling that expects RTCP on a separate port won't find it here.
 
 #### Payload hex comparison (outstanding)
 
-A byte-level hex dump comparison (SRTP ciphertext vs. Lab 06/07 plain-RTP capture) was planned as a visual for this README but skipped for time , the Wireshark RTP Player result above was treated as sufficient proof of encryption for this pass. Can revisit later if a side-by-side hex diff adds value to the writeup.
+A byte-level hex dump comparison (SRTP ciphertext vs. Lab 06/07 plain-RTP capture) was planned as a visual for this README but skipped for time, the Wireshark RTP Player result above was treated as sufficient proof of encryption for this pass. Can revisit later if a side-by-side hex diff adds value to the writeup.
 
 #### Findings summary
 
@@ -614,8 +614,8 @@ A byte-level hex dump comparison (SRTP ciphertext vs. Lab 06/07 plain-RTP captur
 | Client compatibility | Zoiper free tier gates SRTP (PRO-only), same pattern as its TLS gap in Lab 07; baresip substituted as a real SRTP-capable client |
 | Config editing | Tab- vs. space-delimited config files can cause silent `sed` no-ops; `cat -et` / `od -c` are the reliable way to confirm actual byte content before writing a match pattern |
 | Registration conflicts | `remove_existing=yes` is required on AORs when multiple clients may register the same extension over time, otherwise stale contacts block new ones with 403 |
-| Tooling pitfall | In-place `sed -i` line-number inserts shift every subsequent line by the inserted line count , always re-`grep -n` after the first edit before targeting a second location by line number |
-| Security gap (by design) | Signaling stayed on `transport-udp` for this lab, so the SRTP key exchange itself was visible in cleartext SDP , this is the explicit motivation for Lab 10 |
+| Tooling pitfall | In-place `sed -i` line-number inserts shift every subsequent line by the inserted line count, always re-`grep -n` after the first edit before targeting a second location by line number |
+| Security gap (by design) | Signaling stayed on `transport-udp` for this lab, so the SRTP key exchange itself was visible in cleartext SDP, this is the explicit motivation for Lab 10 |
 | RTCP | Confirmed multiplexed via `a=rtcp-mux`; resolves the "small packets at call setup" question left open from the initial capture |
 
 ---
@@ -624,7 +624,7 @@ A byte-level hex dump comparison (SRTP ciphertext vs. Lab 06/07 plain-RTP captur
 
 #### Objective
 
-Build a basic IVR (Interactive Voice Response) menu in `extensions.conf`: caller dials in, hears a greeting, and can press a digit to be routed to one of the two lab extensions , with proper handling for invalid input and timeout, rather than just the flat `exten => 1001,1,Dial(...)` entries used in earlier labs.
+Build a basic IVR (Interactive Voice Response) menu in `extensions.conf`: caller dials in, hears a greeting, and can press a digit to be routed to one of the two lab extensions, with proper handling for invalid input and timeout, rather than just the flat `exten => 1001,1,Dial(...)` entries used in earlier labs.
 
 #### Dialplan design
 
@@ -644,7 +644,7 @@ exten => t,1,Playback(vm-goodbye)
  same => n,Hangup()
 ```
 
-`demo-congrats` is a stock Asterisk core-sound file used as a placeholder greeting , no custom recording needed for a lab. `1` routes to 1001, `2` routes to 1002, `i` (invalid input) loops back to the menu, `t` (timeout) plays a goodbye and hangs up. Extension `600` in `[default]` is the entry point that drops any caller into `ivr-menu`.
+`demo-congrats` is a stock Asterisk core-sound file used as a placeholder greeting, no custom recording needed for a lab. `1` routes to 1001, `2` routes to 1002, `i` (invalid input) loops back to the menu, `t` (timeout) plays a goodbye and hangs up. Extension `600` in `[default]` is the entry point that drops any caller into `ivr-menu`.
 
 #### Build process
 
@@ -658,13 +658,13 @@ ls -l /etc/asterisk/extensions.conf*
 
 #### Locating the live context
 
-`extensions.conf` is the stock Asterisk sample file, which ships with a lot of boilerplate (dundi, IAX2 trunk examples, a `demo` context, etc.) left over from earlier labs never having stripped it down. A `grep -n '^\['` context listing revealed `[default]` appears **twice** in the file , this isn't a conflict (Asterisk merges same-named contexts), but it meant care was needed to know which block held the real 1001/1002 extensions before adding anything.
+`extensions.conf` is the stock Asterisk sample file, which ships with a lot of boilerplate (dundi, IAX2 trunk examples, a `demo` context, etc.) left over from earlier labs never having stripped it down. A `grep -n '^\['` context listing revealed `[default]` appears **twice** in the file, this isn't a conflict (Asterisk merges same-named contexts), but it meant care was needed to know which block held the real 1001/1002 extensions before adding anything.
 
 ![extensions.conf context header listing](screenshots/lab09-01-extensions-context-list.png)
 
 #### Gotcha: stray editor artifact saved into the config
 
-While verifying the second `[default]` block with `cat -A`, a line reading `Save: Ctrl+X, Y, Enter.` turned up sitting **inside the actual file**, between `exten => 1002,2,Hangup()` and the following blank line , not terminal scrollback as first assumed. An earlier `nano` session had apparently left that literal prompt text saved into the config, with no comment prefix, which would have broken dialplan parsing on reload.
+While verifying the second `[default]` block with `cat -A`, a line reading `Save: Ctrl+X, Y, Enter.` turned up sitting **inside the actual file**, between `exten => 1002,2,Hangup()` and the following blank line, not terminal scrollback as first assumed. An earlier `nano` session had apparently left that literal prompt text saved into the config, with no comment prefix, which would have broken dialplan parsing on reload.
 
 ```bash
 grep -n "Save: Ctrl+X, Y, Enter." /etc/asterisk/extensions.conf
@@ -703,7 +703,7 @@ EOF
 sudo tail -n 20 /etc/asterisk/extensions.conf | cat -A
 ```
 
-`cat -A` verification is standard practice throughout this lab series (not just this step) , silent whitespace mismatches from editors and heredocs don't throw errors, so every edit gets a byte-level check before moving on.
+`cat -A` verification is standard practice throughout this lab series (not just this step), silent whitespace mismatches from editors and heredocs don't throw errors, so every edit gets a byte-level check before moving on.
 
 #### Gotcha: sed insert matching both `[default]` blocks
 
@@ -713,7 +713,7 @@ Wiring the entry point:
 sudo sed -i '/^\[default\]$/a exten => 600,1,Goto(ivr-menu,s,1)' /etc/asterisk/extensions.conf
 ```
 
-`sed -i '/pattern/a ...'` inserts after **every** match, and since `[default]$` matched both context headers in the file, this landed the new `exten => 600` line in *both* blocks , including the boilerplate one that was never meant to hold real extensions. Confirmed with:
+`sed -i '/pattern/a ...'` inserts after **every** match, and since `[default]$` matched both context headers in the file, this landed the new `exten => 600` line in *both* blocks, including the boilerplate one that was never meant to hold real extensions. Confirmed with:
 
 ```bash
 grep -n "exten => 600,1,Goto(ivr-menu,s,1)" /etc/asterisk/extensions.conf
@@ -739,7 +739,7 @@ sudo asterisk -rx "dialplan show 600@default"
 
 `dialplan reload` completed cleanly, and `dialplan show ivr-menu` confirmed all 5 extensions / 9 priorities registered exactly as designed.
 
-**Gotcha noted, not fixed (informational):** `dialplan show 600@default` revealed extension `600` is technically defined *twice* in the merged `default` context , once as the new IVR entry point, and once via the included stock `demo` context (its built-in echo-test extension also uses `600`). Asterisk always checks the local context before included ones, so the IVR entry wins and the demo's echo test is shadowed , but this is a direct consequence of building on top of Asterisk's stock sample file rather than a blank dialplan, and worth knowing about if extension `600` behaves unexpectedly in a later lab.
+**Gotcha noted, not fixed (informational):** `dialplan show 600@default` revealed extension `600` is technically defined *twice* in the merged `default` context, once as the new IVR entry point, and once via the included stock `demo` context (its built-in echo-test extension also uses `600`). Asterisk always checks the local context before included ones, so the IVR entry wins and the demo's echo test is shadowed, but this is a direct consequence of building on top of Asterisk's stock sample file rather than a blank dialplan, and worth knowing about if extension `600` behaves unexpectedly in a later lab.
 
 ![dialplan show ivr-menu output](screenshots/lab09-05-dialplan-show-ivr-menu.png)
 
@@ -749,11 +749,11 @@ All four were exercised against a live `asterisk -rvvv` console.
 
 #### Greeting + option 1 (self-call, expected given the test setup)
 
-Dialed `600` from Linphone (1001), waited for the greeting, pressed `1`. Trace confirmed the full sequence: `Executing [600@default:1] Goto(...)` → `Answer()` → `Background(demo-congrats)` → digit `1` matched mid-playback → `Goto(default,1001,1)`. Since option `1` routes to extension 1001, and the call originated *from* 1001, this rang the caller's own client , not a bug, just a consequence of testing option 1 from the 1001 client itself.
+Dialed `600` from Linphone (1001), waited for the greeting, pressed `1`. Trace confirmed the full sequence: `Executing [600@default:1] Goto(...)` → `Answer()` → `Background(demo-congrats)` → digit `1` matched mid-playback → `Goto(default,1001,1)`. Since option `1` routes to extension 1001, and the call originated *from* 1001, this rang the caller's own client, not a bug, just a consequence of testing option 1 from the 1001 client itself.
 
 ![Linphone self-call artifact after choosing option 1](screenshots/lab09-06-linphone-self-call.png)
 
-#### Option 2 , cross-endpoint, first attempt failed on registration
+#### Option 2, cross-endpoint, first attempt failed on registration
 
 First attempt at pressing `2` failed instantly with:
 
@@ -761,7 +761,7 @@ First attempt at pressing `2` failed instantly with:
 ERROR[...]: res_pjsip.c:993 ast_sip_create_dialog_uac: Endpoint '1002': Could not create dialog to invalid URI '1002'.
 ```
 
-`pjsip show contacts` confirmed only 1001 had an active registration , baresip wasn't currently running on the Mac (it doesn't persist/auto-reconnect across sessions the way a GUI softphone does). Relaunching baresip and re-registering:
+`pjsip show contacts` confirmed only 1001 had an active registration, baresip wasn't currently running on the Mac (it doesn't persist/auto-reconnect across sessions the way a GUI softphone does). Relaunching baresip and re-registering:
 
 ```bash
 sudo asterisk -rx "pjsip show contacts"
@@ -773,7 +773,7 @@ confirmed both 1001 and 1002 as active contacts. Worth noting as a real-world pa
 
 ![pjsip show contacts after 1002 re-registration](screenshots/lab09-08-contacts-after-1002-registered.png)
 
-#### Option 2 , retested, full success
+#### Option 2, retested, full success
 
 ```
 Executing [2@ivr-menu:1] Goto("...", "default,1002,1")
@@ -818,21 +818,21 @@ Executing [t@ivr-menu:2] Hangup("...", "")
 | Path | Extension | Trigger | Result |
 |---|---|---|---|
 | Greeting | `s` | Call answered | `Answer()` → `Background(demo-congrats)` → `WaitExten(5)` |
-| Option 1 | `1` | Press `1` | `Goto(default,1001,1)` , proven (rang self, expected given test setup) |
-| Option 2 | `2` | Press `2` | `Goto(default,1002,1)` , proven, fully bridged with baresip, two-way audio confirmed |
-| Invalid | `i` | Press unmapped digit | `Playback(invalid)` → loops back to `s` , proven |
-| Timeout | `t` | No input for 5s | `Playback(vm-goodbye)` → `Hangup()` , proven |
+| Option 1 | `1` | Press `1` | `Goto(default,1001,1)`, proven (rang self, expected given test setup) |
+| Option 2 | `2` | Press `2` | `Goto(default,1002,1)`, proven, fully bridged with baresip, two-way audio confirmed |
+| Invalid | `i` | Press unmapped digit | `Playback(invalid)` → loops back to `s`, proven |
+| Timeout | `t` | No input for 5s | `Playback(vm-goodbye)` → `Hangup()`, proven |
 
 #### Findings summary
 
 | Area | Finding |
 |---|---|
 | Config hygiene | A stray `nano` editor artifact was found saved verbatim inside `extensions.conf`; caught via routine `cat -A` verification before it could break a reload |
-| `sed` global matching | `sed -i '/pattern/a ...'` inserts after *every* match, not just the intended one , confirmed and cleaned up a resulting duplicate `exten => 600` entry |
+| `sed` global matching | `sed -i '/pattern/a ...'` inserts after *every* match, not just the intended one, confirmed and cleaned up a resulting duplicate `exten => 600` entry |
 | Stock dialplan reuse | Building on Asterisk's sample `extensions.conf` instead of a blank file means extension numbers can silently collide with built-in demo extensions (shadowed correctly here, but worth watching) |
-| DTMF | RFC4733 (`dtmf_mode: rfc4733`, the modern name for RFC2833) worked correctly once a digit was actually pressed in-call , the first "instant timeout" wasn't a DTMF bug, just no digit having been sent |
-| Endpoint registration | Routing to an unregistered endpoint fails at the PJSIP dialog layer (`Could not create dialog to invalid URI`), not the dialplan , a useful distinction to keep in mind when debugging "call doesn't go through" reports |
-| Media encryption | `media_encryption=sdes` from Lab 08 remained active throughout , every call in this lab ran encrypted media, carried over rather than reverted |
+| DTMF | RFC4733 (`dtmf_mode: rfc4733`, the modern name for RFC2833) worked correctly once a digit was actually pressed in-call, the first "instant timeout" wasn't a DTMF bug, just no digit having been sent |
+| Endpoint registration | Routing to an unregistered endpoint fails at the PJSIP dialog layer (`Could not create dialog to invalid URI`), not the dialplan, a useful distinction to keep in mind when debugging "call doesn't go through" reports |
+| Media encryption | `media_encryption=sdes` from Lab 08 remained active throughout, every call in this lab ran encrypted media, carried over rather than reverted |
 
 ---
 
