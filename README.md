@@ -835,35 +835,265 @@ Executing [t@ivr-menu:2] Hangup("...", "")
 | Media encryption | `media_encryption=sdes` from Lab 08 remained active throughout, every call in this lab ran encrypted media, carried over rather than reverted |
 
 ---
-
-## Key Observations
-
-The SIP `chan_sip` vs PJSIP distinction matters immediately in practice. Any guide written before Asterisk 21 will give the wrong config format and the wrong CLI commands. Knowing which stack you are dealing with before you start is the first real diagnostic step.
-
-The Zoiper STUN issue is a direct real-world parallel. In production, SIP devices behind NAT advertising incorrect contact addresses is a common source of one-way audio or call failures. The fix is the same in principle: ensure the device is advertising the correct IP for the network path being used.
-
-Codec negotiation failures produce different SIP response codes depending on server implementation. Asterisk PJSIP sent `603 Decline` here rather than the more commonly documented `488 Not Acceptable Here`. Both mean the same thing at the diagnostic level: check the SDP offer against the server's accepted codec list.
-
-A working TLS transport on the server side is not the same thing as a working TLS client. Certificate trust is negotiated and enforced independently by each client, and different softphones manage their trust stores in genuinely different ways (OS keychain, legacy config file, internal database). Diagnosing an "untrusted CA" failure means confirming the server first, then treating the client's trust configuration as a separate, isolated variable, not assuming a broken certificate.
-
 ---
+### Lab 10 - Introducing an AudioCodes SBC (Client → SBC → PBX)
 
-## Repo Structure
+#### Objective
+
+Every lab up to this point put softphones directly against Asterisk. This lab introduces a real AudioCodes Mediant Software SBC between the clients and the PBX, the topology an actual voice deployment uses: the SBC terminates the client-facing leg, applies its own routing/media policy, and relays into the PBX on a separate leg. Goal for this lab: stand up the SBC, build the two-leg topology, wire up SIP routing on the SBC itself, and get a real call mediated end-to-end (not just proxied) between two softphones.
+
+#### Why Emulated x86_64
+
+The Mediant VE SBC only supports x86_64 hypervisors (VMware/KVM/Hyper-V). The Mac is Apple Silicon (ARM64), so the SBC VM runs under UTM's QEMU **emulation** (TCG), not native ARM virtualization like the Asterisk VM. Slower to boot and install, but the only option for running this appliance on Apple Silicon.
+
+- ISO: Mediant SBC `sbc-c8-F7.40A.604.080` (CentOS 8 base)
+- 8192 MB RAM, 4 CPU cores, 40 GB disk
+- Install method: **Install Mediant SBC (VGA)** from the boot menu (the RS232 option is for real hardware over serial, not applicable here)
+
+After install completes, reboot into **Local Boot**, and log in with the factory default `Admin` / `Admin`.
 
 ```
-.
-├── config/
-│   ├── pjsip.conf
-│   └── extensions.conf
-├── screenshots/
-└── README.md
+Mediant SW> show system version
 ```
+
+![show system version output](screenshots/lab10-02-show-system-version.png)
+
+Confirmed base install version `7.40A.604.080`, `Chassis: Standard PC (Q35 + ICH9, 2009) unsupported` (expected, since this is generic emulated hardware rather than a real appliance or a supported hypervisor), single network interface, `Board IP: 192.168.0.2/24`, factory default and not reachable from the Mac.
+
+#### Target Topology
+
+```
+Linphone (1001) ─┐
+                  ├─→ [SBC client leg] → [SBC PBX leg] → Asterisk PBX (1001, 1002)
+baresip  (1002) ─┘
+```
+
+Two logical legs on the SBC, each its own subnet:
+
+| Leg | Interface | Subnet | Role |
+|---|---|---|---|
+| PBX-facing | `network-if-0` (GE_1) | `192.168.64.0/24` | O+M+C (management + PBX-side signaling), same subnet as the Asterisk PBX (`192.168.64.9`) |
+| Client-facing | `network-if-1` (GE_2) | `192.168.128.0/24` | Media+Control only, softphones register here |
+
+#### Adding the Second NIC
+
+The SBC ships with one NIC (`GE_1`). Added a second (`GE_2`) in UTM, same driver (`Intel Gigabit Ethernet e1000`), before touching any SBC-side config:
+
+```
+Mediant SW# show network physical-port
+```
+
+![Both GE_1 and GE_2 confirmed UP](screenshots/lab10-03-physical-ports.png)
+
+```
+Port Num  Port Name  MAC Address        Speed  Duplexity  Link Status  Native VLAN  Driver
+1         GE_1       5e:2a:b3:3d:e7:5a  1Gbps  FULL       UP           1            e1000
+2         GE_2       16:40:66:cc:be:e5  1Gbps  FULL       UP           1            e1000
+```
+
+#### Re-IP'ing the PBX-Facing Leg
+
+CLI navigation for this firmware: `configure network` → `interface network-if <index>` (not `network interface`, and `show`/`configure` don't share the same sub-argument names, worth knowing before assuming `?` output is complete).
+
+```
+enable
+configure network
+interface network-if 0
+ip-address 192.168.64.20
+activate
+```
+
+```
+exit
+exit
+ping 192.168.64.9
+```
+
+![41/41 successful pings from the SBC to the PBX](screenshots/lab10-04-pbx-leg-ping.png)
+
+PBX leg confirmed live, 0% packet loss.
+
+#### Gotcha: UTM's Shared Network is one subnet, not one-per-NIC
+
+Attaching a second NIC to a VM doesn't create a second subnet by itself. Both `GE_1` and `GE_2`, left on UTM's default **Shared Network** mode, land on the *same* underlying bridge (`bridge100`, `192.168.64.0/24`) regardless of NIC count. Confirmed on the Mac side:
+
+```
+ifconfig | grep -A2 bridge100
+netstat -rn | grep 192.168
+```
+
+`bridge100` showed both `vmenet0` and `vmenet1` as members, and there was no route at all to the intended client-leg subnet (`192.168.65.0/24` at the time). The client leg's address wasn't unreachable because of an SBC misconfiguration, it was unreachable because the hypervisor network topology didn't actually provide two separate segments.
+
+**Fix:** switched `GE_2`'s UTM adapter from Shared Network to **Host-Only**. This creates a genuinely isolated segment with the Mac itself gaining a real interface on it:
+
+```
+inet 192.168.128.1 netmask 0xffffff00 broadcast 192.168.128.255   (bridge101)
+```
+
+Client leg re-IP'd to match this actual subnet, `192.168.128.20/24`.
+
+#### Gotcha: VLAN tagging only makes sense when a leg shares a physical link
+
+The client-leg's logical interface (`network-dev`) was originally built with `tagging tagged`, `vlan-id 2`, reasoning that made sense back when both NICs looked like they might share one physical wire. Once `GE_2` became its own dedicated Host-Only link with nothing else on it, that tagging actively broke things: UTM's Host-Only bridge isn't 802.1Q-aware and only passes untagged frames, so ARP for the SBC's client IP never resolved (`link#28` with no MAC in the Mac's ARP table, a clear sign of an unanswered ARP, not a routing problem).
+
+```
+configure network
+network-dev 1
+tagging untagged
+activate
+```
+
+Ping to `192.168.128.20` from the Mac succeeded immediately after.
+
+#### Gotcha: `activate` isn't `write`, and the GUI's per-form Apply isn't its top-right Save
+
+Lost a full round of client-leg config once to a VM reboot before running `write` on the CLI. Later lost a full round of GUI-built SIP routing config (Media Realms, SIP Interfaces, IP Groups, Proxy Set) to the Mac going into standby, having only clicked each form's **Apply** and never the GUI's separate top-right **Save** button. Neither `activate` (CLI) nor per-form **Apply** (GUI) persists to flash by itself.
+
+```
+Mediant SW# write
+Writing configuration...done
+```
+
+Redid the GUI work with a **Save** click after each major step going forward.
+
+#### Firmware Upgrade
+
+Uploaded the separately-obtained LTS `.cmp` package via the Web GUI's Software Upgrade Wizard rather than fighting CLI `copy`/TFTP syntax. SBC rebooted cleanly on the new version afterward.
+
+Web GUI reachable at `https://192.168.64.20` (self-signed cert). Brave blocked it outright on its strict default cert handling; Safari and `curl -k` both worked fine, confirming it was a browser quirk, not an SBC or network issue.
+
+#### Building SIP Routing on the SBC
+
+Done through the Web GUI (Setup → Signaling & Media) rather than CLI table syntax for this part, faster to validate visually with dropdowns than guess at table sub-commands blind.
+
+**Media Realms** — one per leg:
+
+| Name | Interface | Ports |
+|---|---|---|
+| `DefaultRealm` | O+M+C | 6000–65535 |
+| `ClientRealm` | Client-Interface | 6000–6399 |
+
+**SIP Interfaces** — one per leg, each bound to its own Media Realm:
+
+| Name | Network Interface | Media Realm |
+|---|---|---|
+| `SIPInterface_0` | O+M+C | `DefaultRealm` |
+| `Client-SIP` | Client-Interface | `ClientRealm` |
+
+**IP Groups:**
+
+| Name | Type | Media Realm | Notes |
+|---|---|---|---|
+| `PBX-Group` | Server | `DefaultRealm` | Fixed proxy address, the PBX doesn't register |
+| `Client-Group` | User | `ClientRealm` | No Proxy Set, softphones register dynamically |
+
+**Proxy Set** (`ProxySet_0`), given the PBX's actual address:
+
+```
+Proxy Address: 192.168.64.9:5060, Transport: UDP
+```
+
+**IP-to-IP Routing**, two rules for the two directions:
+
+| Name | Source IP Group | Destination |
+|---|---|---|
+| `Client-to-PBX` | `Client-Group` | IP Group: `PBX-Group` |
+| `PBX-to-Client` | `PBX-Group` | IP Group: `Client-Group` |
+
+![IP-to-IP Routing table with both directions configured](screenshots/lab10-05-ip-to-ip-routing.png)
+
+#### Gotcha: a `User`-type IP Group with no Proxy Set needs an explicit Classification rule
+
+baresip's registration to the client leg failed with `500 Server Internal Error`. The SBC's syslog showed the real cause directly:
+
+```
+[WARNING] Classification failed.
+[ERROR] SIPAppEngine::NewSBCCallArrived - CMR process FAILED
+```
+
+`Client-Group` is a `User`-type group (correct, since softphones register dynamically rather than sit at a known address), so it has no Proxy Set for the SBC to classify inbound traffic against. It had **Classify By Proxy Set** enabled by default, with nothing to actually match. Disabling that setting alone wasn't sufficient, it just removed one matching option without providing another.
+
+**Fix:** added an explicit rule under SBC → Classification:
+
+```
+Source SIP Interface: Client-SIP
+Source IP Address: *
+Action Type: Allow
+IP Group Selection: Source IP Group → Client-Group
+```
+
+baresip registered successfully immediately after.
+
+![baresip registered successfully after the classification fix](screenshots/lab10-06-baresip-registered.png)
+
+Linphone's registration needed a separate fix: editing the account's Registrar URI field alone wasn't enough, the account's underlying SIP identity/domain field was still pointing at the old PBX IP wrapped in invalid `[ ]` bracket syntax (only valid for IPv6 literals), causing the SBC's SIP parser to correctly reject every REGISTER attempt. Deleted and recreated the 1001 account from scratch against `192.168.128.20` over UDP.
+
+#### First Call Attempt, and the Codec/Encryption Chain
+
+With both endpoints registered, the first call (1001 → 1002) failed:
+
+```
+call: no common audio or video codecs - rejected
+```
+
+Traced end-to-end with `sngrep` on the PBX (`sudo sngrep`, plain `sngrep` fails with a `CAP_NET_RAW` permissions error) and Wireshark on the Mac. Three separate causes, found and fixed in sequence:
+
+**1. SBC's default Coders Group only had G.711 A-law.** Added G.711 U-law alongside it. Discovered a Coders Group does nothing on its own until referenced by an **IP Profile**, which then has to be assigned to the IP Groups. Built `Default-Codec-Profile` (Allowed Audio Coders → an `Allowed-Codecs` group containing both G.711 variants, Allowed Coders Mode: Restriction), assigned it to both `PBX-Group` and `Client-Group`.
+
+**2. Still failed, now `488 Not Acceptable Here` from Asterisk.** `sngrep` on the INVITE showed the actual issue wasn't codecs at all:
+
+```
+m=audio 6088 RTP/SAVP 0 8 100
+a=crypto:1 AEAD_AES_128_GCM inline:...
+```
+
+Linphone was offering `RTP/SAVP`, mandatory SRTP, left over from the Lab 07/08 config, while baresip's SRTP had been deliberately stripped for this plain-RTP test. Disabled media encryption in Linphone's settings to match.
+
+**3. Still failed, same error.** Root cause was on the PBX itself: `/etc/asterisk/pjsip.conf` still had `media_encryption=sdes` on both `[1001]` and `[1002]` endpoints from Lab 08, so Asterisk required SRTP regardless of what either softphone or the SBC offered.
+
+```
+sudo sed -n '1740,1780p' /etc/asterisk/pjsip.conf   # confirmed exact line numbers first
+sudo sed -i '1751s/media_encryption=sdes/media_encryption=no/' /etc/asterisk/pjsip.conf
+sudo sed -i '1773s/media_encryption=sdes/media_encryption=no/' /etc/asterisk/pjsip.conf
+```
+
+```
+voip-lab*CLI> pjsip reload
+```
+
+Call between 1001 and 1002, through the SBC, succeeded.
+
+#### Confirming the Mediated Call
+
+**Flow 1, client → SBC** (`192.168.128.1` ↔ `192.168.128.20`, captured on `bridge101`), Linphone's full codec offer visible: `opus speex speex g711U g711A ...`.
+
+![Wireshark flow graph, client leg, full codec list offered](screenshots/lab10-07-wireshark-client-leg.png)
+
+**Flow 2, SBC → PBX** (`192.168.64.20` ↔ `192.168.64.9`, captured on `bridge100`), codec list narrowed to exactly `g711U g711A telephone-event`, the SBC's coder restriction visibly at work, not a passthrough:
+
+![Wireshark flow graph, PBX leg, restricted codec list](screenshots/lab10-08-wireshark-pbx-leg.png)
+
+The contrast between the two captures, a broad codec offer on the client side narrowed to a fixed pair on the PBX side, is the clearest single piece of evidence that the SBC is actually mediating the session rather than proxying it untouched. Full call flow on both legs: INVITE → auth challenge → 100 Trying → 180 Ringing → 200 OK → ACK → RTP flowing both directions → clean BYE/200 OK teardown.
+
+#### Findings Summary
+
+| Area | Finding |
+|---|---|
+| Hypervisor networking | UTM's Shared Network mode puts every VM adapter on one subnet regardless of NIC count; a genuinely separate segment requires Host-Only (or an equivalent isolated network), not just a second NIC |
+| VLAN tagging | Only meaningful when a leg shares a physical link with other traffic; tagging a dedicated isolated NIC breaks ARP resolution since the bridge won't pass 802.1Q frames |
+| Config persistence | `activate` (CLI) and per-form `Apply` (GUI) both stage changes but don't persist them; `write` (CLI) and the GUI's top-right `Save` are the actual commit step, lost a full round of config to each once before learning this |
+| SBC classification | A `User`-type IP Group with no Proxy Set needs an explicit `SBC > Classification` rule mapping its SIP Interface to the IP Group; disabling `Classify By Proxy Set` alone isn't sufficient |
+| Codec/coder groups | A Coders Group has no effect until referenced by an IP Profile, which then has to be explicitly assigned to the relevant IP Groups |
+| Media security chain | A `488`/no-common-codec failure can stack multiple independent causes (SBC coder restriction, client-side SRTP mismatch, PBX-side mandatory SRTP); traced with `sngrep`/Wireshark rather than guessing, each layer confirmed before moving to the next |
+| Troubleshooting tooling | `sngrep` needs `sudo` for raw packet capture (`CAP_NET_RAW`); Wireshark on macOS needs the ChmodBPF helper installed to capture local interfaces without running as root each time |
 
 ---
 
 ## What Is Next
 
-- Combined TLS + SRTP validation
+- Re-add TLS + SRTP end-to-end through the SBC (reusing the Lab 07 self-signed CA), closing the plain-RTP gap deliberately left open in this lab
+- Webex Calling Local Gateway and Microsoft Teams Direct Routing, side-by-side SBC trunk integrations into two cloud UC platforms
+- A second Mediant SBC as an Active/Redundant HA pair
 - NAT traversal (STUN/TURN/ICE)
 - RTCP quality metrics during packet loss
 - Docker-based monitoring stack (Grafana + Zabbix)
