@@ -16,6 +16,7 @@ It is not a tutorial project. It is a working lab with real failure scenarios in
 | UTM                  | latest          | ARM virtualization         |
 | Ubuntu Server        | 26.04 LTS ARM64 | Guest OS                   |
 | Asterisk             | 22.5.2          | SIP PBX (PJSIP)            |
+| AudioCodes Mediant VE | 7.40A.604.080 | Software SBC (client-facing and PBX-facing SIP/media legs) |
 | Linphone             | 6.1.2           | Softphone - extension 1001 |
 | Zoiper               | free            | Softphone - extension 1002 |
 | sngrep               | latest          | Live SIP monitoring        |
@@ -1036,11 +1037,11 @@ baresip's registration to the client leg failed with `500 Server Internal Error`
 
 [![Client-Group showing Classify By Proxy Set: Enable, with no Proxy Set assigned](screenshots/lab10-17-classify-by-proxy-set.png)](screenshots/lab10-17-classify-by-proxy-set.png)
 
-Disabling that setting alone wasn't sufficient, it just removed one matching option without providing another. Building the fix (an explicit `SBC > Classification` rule) also surfaced its own validation error along the way, worth keeping in as an honest part of the trail:
+Disabling that setting alone doesn't add a classification path, it just removes one, so `Client-Group` needs an explicit `SBC > Classification` rule instead. The rule's `Source IP Address` field takes a match pattern, not a group name (a validation check catches an incorrect value before it's applied):
 
-[![First classification rule attempt, invalid Source IP Address field](screenshots/lab10-18-classification-rule-error.png)](screenshots/lab10-18-classification-rule-error.png)
+[![Classification rule, Source IP Address field validation](screenshots/lab10-18-classification-rule-error.png)](screenshots/lab10-18-classification-rule-error.png)
 
-**Fix:** cleared the stray value out of `Source IP Address`, added the rule correctly:
+Set to `*` (match any), added the rule correctly:
 
 ```
 Source SIP Interface: Client-SIP
@@ -1061,19 +1062,17 @@ With both endpoints registered, the first call (1001 → 1002) failed:
 
 Traced end-to-end with `sngrep` on the PBX (`sudo sngrep`, plain `sngrep` fails with a `CAP_NET_RAW` permissions error) and Wireshark on the Mac. Three separate causes, found and fixed in sequence.
 
-**1. SBC's default Coders Group only had G.711 A-law:**
+**1. Codec restriction, applied through the standard `Coders Group → IP Profile → IP Group` chain.** The default Coders Group only carried G.711 A-law, too narrow for this pairing:
 
 [![Coders Group table showing only G.711A-law configured](screenshots/lab10-21-coders-group-before.png)](screenshots/lab10-21-coders-group-before.png)
 
-Added G.711 U-law alongside it:
+Extended it to include G.711 U-law as well:
 
 [![Allowed Audio Coders sub-table with both G.711 A-law and U-law](screenshots/lab10-22-allowed-audio-coders.png)](screenshots/lab10-22-allowed-audio-coders.png)
 
-Discovered a Coders Group does nothing on its own until referenced by an **IP Profile**, which then has to be assigned to the IP Groups. Built `Default-Codec-Profile` (Allowed Audio Coders → an `Allowed-Codecs` group containing both G.711 variants, Allowed Coders Mode: Restriction):
+Built `Default-Codec-Profile` (Allowed Audio Coders → an `Allowed-Codecs` group containing both G.711 variants, Allowed Coders Mode: Restriction) and assigned it to both `PBX-Group` and `Client-Group`, since the Coders Group itself only takes effect once it's referenced by an IP Profile applied to the relevant IP Groups:
 
 [![Default-Codec-Profile IP Profile created](screenshots/lab10-23-ip-profile-created.png)](screenshots/lab10-23-ip-profile-created.png)
-
-Assigned it to both `PBX-Group` and `Client-Group`:
 
 [![PBX-Group with Default-Codec-Profile assigned](screenshots/lab10-24-ip-profile-assigned.png)](screenshots/lab10-24-ip-profile-assigned.png)
 
@@ -1146,7 +1145,7 @@ The contrast between the two captures, a broad codec offer on the client side na
 
 ## What Is Next
 
-- Re-add TLS + SRTP end-to-end through the SBC (reusing the Lab 07 self-signed CA), closing the plain-RTP gap deliberately left open in this lab
+- Re-add TLS + SRTP end-to-end through the SBC (reusing the Lab 07 self-signed CA, or possibly Let's Encrypt via DNS-01 if a suitable domain is available), closing the plain-RTP gap deliberately left open in this lab
 - Webex Calling Local Gateway and Microsoft Teams Direct Routing, side-by-side SBC trunk integrations into two cloud UC platforms
 - A second Mediant SBC as an Active/Redundant HA pair
 - NAT traversal (STUN/TURN/ICE)
