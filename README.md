@@ -953,17 +953,6 @@ activate
 
 Ping to `192.168.128.20` from the Mac succeeded immediately after.
 
-#### Gotcha: `activate` isn't `write`, and the GUI's per-form Apply isn't its top-right Save
-
-Lost a full round of client-leg config once to a VM reboot before running `write` on the CLI. Later lost a full round of GUI-built SIP routing config (Media Realms, SIP Interfaces, IP Groups, Proxy Set) to the Mac going into standby, having only clicked each form's **Apply** and never the GUI's separate top-right **Save** button. Neither `activate` (CLI) nor per-form **Apply** (GUI) persists to flash by itself.
-
-```
-Mediant SW# write
-Writing configuration...done
-```
-
-Redid the GUI work with a **Save** click after each major step going forward.
-
 #### Firmware Upgrade
 
 Uploaded the separately-obtained LTS `.cmp` package via the Web GUI's Software Upgrade Wizard rather than fighting CLI `copy`/TFTP syntax. SBC rebooted cleanly on the new version afterward.
@@ -1123,7 +1112,6 @@ The contrast between the two captures, a broad codec offer on the client side na
 |---|---|
 | Hypervisor networking | UTM's Shared Network mode puts every VM adapter on one subnet regardless of NIC count; a genuinely separate segment requires Host-Only (or an equivalent isolated network), not just a second NIC |
 | VLAN tagging | Only meaningful when a leg shares a physical link with other traffic; tagging a dedicated isolated NIC breaks ARP resolution since the bridge won't pass 802.1Q frames |
-| Config persistence | `activate` (CLI) and per-form `Apply` (GUI) both stage changes but don't persist them; `write` (CLI) and the GUI's top-right `Save` are the actual commit step, lost a full round of config to each once before learning this |
 | Softphone config depth | Editing a client's Registrar/proxy field doesn't always touch its deeper SIP identity/domain field; a stale value there can keep generating malformed requests even after the visible setting looks fixed |
 | SBC classification | A `User`-type IP Group with no Proxy Set needs an explicit `SBC > Classification` rule mapping its SIP Interface to the IP Group; disabling `Classify By Proxy Set` alone isn't sufficient |
 | Codec/coder groups | A Coders Group has no effect until referenced by an IP Profile, which then has to be explicitly assigned to the relevant IP Groups |
@@ -1131,6 +1119,17 @@ The contrast between the two captures, a broad codec offer on the client side na
 | Troubleshooting tooling | `sngrep` needs `sudo` for raw packet capture (`CAP_NET_RAW`); Wireshark on macOS needs the ChmodBPF helper installed to capture local interfaces without running as root each time |
 
 ---
+
+## What Is Next
+
+- Re-add TLS + SRTP end-to-end through the SBC (reusing the Lab 07 self-signed CA, or possibly Let's Encrypt via DNS-01 if a suitable domain is available), closing the plain-RTP gap deliberately left open in this lab
+- Webex Calling Local Gateway and Microsoft Teams Direct Routing, side-by-side SBC trunk integrations into two cloud UC platforms
+- A second Mediant SBC as an Active/Redundant HA pair
+- NAT traversal (STUN/TURN/ICE)
+- RTCP quality metrics during packet loss
+- Docker-based monitoring stack (Grafana + Zabbix)
+- Python scripts for Asterisk AMI automation
+- sngrep filter reference for common triage scenarios
 
 ## What Is Next
 
